@@ -2,11 +2,10 @@
 
 # Omakana
 
+[![Release](https://img.shields.io/github/v/release/eiei114/omakana)](https://github.com/eiei114/omakana/releases) [![License](https://img.shields.io/badge/code-MIT-blue)](LICENSE) · **日本語** · [English](README.en.md)
+
 ローマ字を打てば、あとはおまかせで漢字になる、fcitx5 用の日本語 IME です。
 手元の小さな LLM で変換し、外部とは通信しません。[Omarchy](https://omarchy.org) で使うために作りました。
-
-*Omakana is a Japanese input method for fcitx5, made for Omarchy. Type romaji and a small LLM on your own
-machine turns it into Japanese: no network, no GPU. This is an unofficial community project.*
 
 > [!NOTE]
 > 個人が作った**非公式**のツールで、Omarchy の開発元とは関係ありません。まだ若い版です。
@@ -20,12 +19,14 @@ machine turns it into Japanese: no network, no GPU. This is an unofficial commun
 | `konoIMEhabennri` | このIMEは便利 | 英語と日本語が混ざってもよい |
 | `githubnokusa` | githubの草 | 小文字の英単語も見分ける |
 | `asa7jiniokiru` | 朝7時に起きる | 数字も続けて打てる |
+| `todokei` | todo系 | 英単語に付く「系」「用」「版」なども |
 | `susumetekudsai` | 進めてください | 打ち間違いを直す |
 | `KYOUTO` | 京都 | Caps Lock がオンのままでも読む |
 
 - 同じ読みの漢字を候補に並べ、選んだものを次から先に出します。
-- 英単語は Space を押すと、そのまま確定します。
-- 変換は 1 回あたり数ミリ秒から数十ミリ秒です（i7-1068NG7 で計測）。
+- 英単語は `Space` を押すと、そのまま半角スペースを付けて確定します。
+- 短い文なら約 5 ミリ秒で変換します（2020 年のノート PC、i7-1068NG7 で計測）。GPU は使いません。
+- Mozc などと一緒に入れて、切り替えながら使えます。
 
 ## 入れる
 
@@ -60,7 +61,7 @@ sudo pacman -Rns omakana
 
 | キー | |
 |---|---|
-| `Space` | 変換する。候補が出ているときは次の候補。英単語はそのまま確定 |
+| `Space` / `↓` | 変換する。候補が出ているときは次の候補。英単語はそのまま確定 |
 | `Enter` | 確定する |
 | `Tab` | 英単語でも候補を出す |
 | `Shift + Tab` / `↑` | 前の候補 |
@@ -86,11 +87,31 @@ omakana history clear           # 消す
 - アプリがパスワード欄と知らせた入力は残しません。端末の `sudo` などは区別できないので、
   パスワードを打つときは Omakana をオフにしてください。
 
+## 困ったとき
+
+**`omakana enable` で見つからないと言われる** — ログインし直してから、もう一度実行してください。
+
+**ひらがなとカタカナしか出ない** — モデルを読み込めていません。次で理由がわかります。
+
+```bash
+journalctl --user -b | grep omakana
+```
+
+**英単語が日本語になる、日本語が英語になる** — `Space` の後に出る候補に、もう一方も入っています。
+選べば次から先に出ます。よく使う単語なら、下の Issue で教えてください。
+
+**新しい版を入れたのに変わらない** — fcitx5 を再起動してください。Omarchy では次のとおりです。
+
+```bash
+systemctl --user restart omarchy-fcitx5
+```
+
 ## まだできないこと
 
 - 文節の区切りを変えること、文の一部だけを変換し直すこと
 - 辞書への単語登録
 - かな入力、AZIK などのローマ字以外の入力
+- ARM (aarch64) のマシンで動かすこと
 - `koruiu`（こういう）のように、間違えてもかなとして読める打ち間違いを直すこと
 - `future` のように、ローマ字としても読める英単語の一部は日本語になります。元の綴りは候補から選べます
 
