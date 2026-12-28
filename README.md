@@ -34,9 +34,9 @@ Arch Linux 用のパッケージを [Releases](https://github.com/eiei114/omakan
 
 ```bash
 cd "$(mktemp -d)"
-base=https://github.com/eiei114/omakana/releases/download/v0.1.0
-curl -fLO "$base/omakana-0.1.0-1-x86_64.pkg.tar.zst" -O "$base/SHA256SUMS"
-sha256sum -c SHA256SUMS && sudo pacman -U omakana-0.1.0-1-x86_64.pkg.tar.zst
+base=https://github.com/eiei114/omakana/releases/download/v0.1.1
+curl -fLO "$base/omakana-0.1.1-1-x86_64.pkg.tar.zst" -O "$base/SHA256SUMS"
+sha256sum -c SHA256SUMS && sudo pacman -U omakana-0.1.1-1-x86_64.pkg.tar.zst
 omakana enable
 ```
 

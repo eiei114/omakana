@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 NAME = "omakana"
+VERSION = "0.1.1"
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / NAME
 
 
@@ -107,36 +108,51 @@ def history_clear():
     print(f"履歴を {len(files)} ファイル消しました。覚えた候補は、fcitx5 の再起動で消えます。")
 
 
-def history_report(folder, days, limit):
+TITLES = {
+    "retyped": "確定した直後に2回以上消した",
+    "chosen": "先頭以外の候補を選んだ",
+    "cancelled": "変換を取り消した",
+    "abandoned": "入力を取り消した",
+}
+
+
+def history_report(folder, days, limit, as_json):
     entries = list(load(folder, days))
-    groups = defaultdict(Counter)
+    groups = defaultdict(Counter)  # 種類 -> (打ったキー, 出た文字列, 補足) の回数
     previous = {}  # アプリごとの直前の確定
     for e in entries:
         first = e["candidates"][0] if e["candidates"] else ""
         last = previous.get(e["app"])
         if e["backspaces"] >= 2 and last:
-            groups["確定した直後に2回以上消した"][
-                f'{last["raw"]} → {last["text"]}  (次の入力: {e["raw"]} → {e["text"] or "取り消し"})'] += 1
+            following = f'{e["raw"]} → {e["text"] or "取り消し"}'
+            groups["retyped"][last["raw"], last["text"], f"次の入力: {following}"] += 1
         if e["event"] == "commit":
             if e["selected"] > 0:
-                groups["先頭以外の候補を選んだ"][f'{e["raw"]} → {e["text"]}  (先頭: {first})'] += 1
+                groups["chosen"][e["raw"], e["text"], f"先頭: {first}"] += 1
             previous[e["app"]] = e
         elif e["event"] == "cancel_convert":
-            groups["変換を取り消した"][f'{e["raw"]}  (候補: {" / ".join(e["candidates"][:3])})'] += 1
+            groups["cancelled"][e["raw"], "", f'候補: {" / ".join(e["candidates"][:3])}'] += 1
         elif e["event"] == "cancel":
-            groups["入力を取り消した"][e["raw"]] += 1
+            groups["abandoned"][e["raw"], "", ""] += 1
     commits = sum(e["event"] == "commit" for e in entries)
+    if as_json:
+        print(json.dumps({"entries": len(entries), "commits": commits, "groups": {
+            kind: [{"raw": raw, "text": text, "note": note, "count": count}
+                   for (raw, text, note), count in groups[kind].most_common(limit)]
+            for kind in TITLES}}, ensure_ascii=False))
+        return
     print(f"{folder}: {len(entries)}件 (確定 {commits}件)")
-    for name, counter in groups.items():
-        print(f"\n## {name}: {sum(counter.values())}件")
-        for text, count in counter.most_common(limit):
-            print(f"{count:4}  {text}")
+    for kind, title in TITLES.items():
+        if counter := groups[kind]:
+            print(f"\n## {title}: {sum(counter.values())}件")
+            for (raw, text, note), count in counter.most_common(limit):
+                print(f"{count:4}  {raw}{f' → {text}' if text else ''}{f'  ({note})' if note else ''}")
 
 
 # ---- 状態
 
 def status(as_json):
-    info = {"running": False, "enabled": False, "active": False, "history": recording()}
+    info = {"version": VERSION, "running": False, "enabled": False, "active": False, "history": recording()}
     try:
         info["enabled"] = NAME in [method[0] for method in group()[2]]
         info["active"] = fcitx("CurrentInputMethod")[0] == NAME
@@ -159,6 +175,7 @@ def status(as_json):
 def main():
     parser = argparse.ArgumentParser(prog=NAME, description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--version", action="version", version=f"{NAME} {VERSION}")
     commands = parser.add_subparsers(dest="command", required=True, metavar="コマンド")
     commands.add_parser("enable")
     commands.add_parser("disable")
@@ -167,6 +184,7 @@ def main():
     history.add_argument("action", choices=["on", "off", "report", "clear"])
     history.add_argument("--days", type=int, help="直近の日数")
     history.add_argument("--limit", type=int, default=30, help="区分ごとの最大行数")
+    history.add_argument("--json", action="store_true", help="report を JSON で出す")
     history.add_argument("--dir", type=Path, default=STATE, help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
@@ -177,7 +195,7 @@ def main():
         elif args.command == "status":
             status(args.json)
         elif args.action == "report":
-            history_report(args.dir, args.days, args.limit)
+            history_report(args.dir, args.days, args.limit, args.json)
         else:
             {"on": history_on, "off": history_off, "clear": history_clear}[args.action]()
     except FileNotFoundError as error:
