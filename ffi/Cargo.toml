@@ -1,0 +1,15 @@
+[package]
+name = "omakana-ffi"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+# アドオンに直接組み込むため、2つのクレートを1つの静的ライブラリにまとめる。
+[lib]
+name = "omakana"
+crate-type = ["staticlib"]
+
+[dependencies]
+omakana-core = { path = "../core" }
+omakana-engine = { path = "../engine" }

@@ -1,0 +1,8 @@
+post_install() {
+  echo "==> Run 'omakana enable' as your user to add Omakana to fcitx5."
+  echo "==> 自分のユーザーで 'omakana enable' を実行すると使えるようになります。"
+}
+
+post_upgrade() {
+  echo "==> Restart fcitx5 (or log in again) to use the new version."
+}

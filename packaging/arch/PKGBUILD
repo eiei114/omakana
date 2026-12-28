@@ -1,0 +1,39 @@
+# Maintainer: eiei114 <60887155+eiei114@users.noreply.github.com>
+pkgname=omakana
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Japanese input method for fcitx5 that converts with a small local LLM"
+arch=('x86_64')
+url="https://github.com/eiei114/omakana"
+license=('MIT' 'CC-BY-SA-4.0')
+depends=('fcitx5' 'glibc' 'libgcc' 'libstdc++' 'hicolor-icon-theme' 'python' 'systemd')
+makedepends=('cargo')
+install=omakana.install
+_model=3f1dd14ab8e172e9be09ed02b9772678b9b5705a
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"
+        "zenz-v3.5-xsmall-$_model.gguf::https://huggingface.co/Miwa-Keita/zenz-v3.5-xsmall-gguf/resolve/$_model/ggml-model-Q8_0.gguf")
+noextract=("zenz-v3.5-xsmall-$_model.gguf")
+sha256sums=('SKIP'
+            '47267b1158ef284d6b1229afd96c66ac6e1c520c41f73219792c49c9381df64b')
+
+build() {
+  cd "$pkgname-$pkgver"
+  export CARGO_HOME="$srcdir/cargo"
+  make PREFIX=/usr
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  export CARGO_HOME="$srcdir/cargo"
+  make check
+  make build/model_test
+  build/model_test "$srcdir/zenz-v3.5-xsmall-$_model.gguf" tests/golden.tsv
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  make install DESTDIR="$pkgdir" PREFIX=/usr
+  install -Dm644 "$srcdir/zenz-v3.5-xsmall-$_model.gguf" "$pkgdir/usr/share/omakana/model.gguf"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE THIRD_PARTY.md
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md
+}

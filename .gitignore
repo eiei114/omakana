@@ -1,0 +1,6 @@
+/build/
+/target/
+*.gguf
+__pycache__/
+/data/JMdict_e.gz
+*.pkg.tar.zst
