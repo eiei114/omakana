@@ -27,6 +27,7 @@ build/libomakana.so: $(OBJECTS) $(RUST)
 
 check:
 	$(CARGO) test --locked --workspace
+	tests/install.sh
 
 build/model_test: tests/model_test.cpp build/zenz.o $(RUST)
 	$(CXX) -std=c++20 $(CXXFLAGS) $< build/zenz.o $(RUST) -o $@
