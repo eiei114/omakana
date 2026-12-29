@@ -8,7 +8,7 @@
 
 **日本語** · [English](README.en.md)
 
-[![Release](https://img.shields.io/github/v/release/eiei114/omakana)](https://github.com/eiei114/omakana/releases) [![License](https://img.shields.io/badge/code-MIT-blue)](LICENSE) ![Arch Linux x86_64](https://img.shields.io/badge/Arch_Linux-x86_64-blue) ![fcitx5](https://img.shields.io/badge/fcitx5-input_method-blue)
+[![Release](https://img.shields.io/github/v/release/eiei114/omakana)](https://github.com/eiei114/omakana/releases) [![License](https://img.shields.io/badge/code-MIT-blue)](LICENSE) ![Arch Linux x86_64](https://img.shields.io/badge/Arch_Linux-x86__64-blue) ![fcitx5](https://img.shields.io/badge/fcitx5-input_method-blue)
 
 [入れる](#入れる) · [使い方](#使い方) · [設定](#設定) · [困ったとき](#困ったとき) · [開発](#開発)
 
