@@ -70,6 +70,12 @@ curl -fsSL https://raw.githubusercontent.com/eiei114/omakana/main/install.sh | b
 
 The script gets the latest version number, downloads the package and `SHA256SUMS`, checks the checksum, installs with `pacman` and enables Omakana. You can read what it does in [install.sh](install.sh).
 
+On Omarchy, a first install also adds the [bar panel](#bar-panel) and puts it on the bar. If you do not want the panel, run this instead.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/eiei114/omakana/main/install.sh | bash -s -- --no-panel
+```
+
 ### Install manually
 
 Download `omakana-*-x86_64.pkg.tar.zst` and `SHA256SUMS` from the [releases page](https://github.com/eiei114/omakana/releases) into the same folder, then run this there:
@@ -91,13 +97,14 @@ cd omakana/packaging/arch && makepkg -si
 
 ### Update
 
-Run the same one-line command again. Updates are not automatic. On Omarchy, the script also restarts fcitx5 after installing a new version. Elsewhere, restart fcitx5 yourself.
+Run the same one-line command again. Updates are not automatic. If the panel is installed, this updates it too. On Omarchy, the script also restarts fcitx5 after installing a new version. Elsewhere, restart fcitx5 yourself.
 
 ### Remove
 
 ```bash
 omakana disable
 sudo pacman -Rns omakana
+omarchy plugin remove eiei114.omakana   # if you also have the panel
 ```
 
 ## Quick start
@@ -124,9 +131,11 @@ sudo pacman -Rns omakana
 
 ## Bar panel
 
-There is a separate repository for a bar widget that controls Omakana: [eiei114/omakana-panel](https://github.com/eiei114/omakana-panel).
+A bar widget that controls Omakana. On Omarchy, the [one-line install](#install-with-one-line) adds it for you. It lives in a separate repository: [eiei114/omakana-panel](https://github.com/eiei114/omakana-panel).
 
 <img src="https://raw.githubusercontent.com/eiei114/omakana-panel/main/preview.png" alt="The Omakana panel, with switches for Japanese input and input history, a list of input to look back at, and a check for a new version" width="360">
+
+To add only the panel (after a manual install, or after removing it), run this.
 
 ```bash
 omarchy plugin add https://github.com/eiei114/omakana-panel --enable

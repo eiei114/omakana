@@ -70,6 +70,12 @@ curl -fsSL https://raw.githubusercontent.com/eiei114/omakana/main/install.sh | b
 
 スクリプトは、最新版の番号を取得し、パッケージと `SHA256SUMS` をダウンロードしてチェックサムを確認し、`pacman` で入れ、有効にします。中身は [install.sh](install.sh) で読めます。
 
+Omarchy では、初めて入れるときに[上部バーのパネル](#上部バーのパネル)も一緒に入れて、バーに出します。パネルが要らなければ、こうします。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/eiei114/omakana/main/install.sh | bash -s -- --no-panel
+```
+
 ### 手動で入れる
 
 [Releases](https://github.com/eiei114/omakana/releases) ページから `omakana-*-x86_64.pkg.tar.zst` と `SHA256SUMS` を同じフォルダに落とし、そのフォルダで実行します。
@@ -91,13 +97,14 @@ cd omakana/packaging/arch && makepkg -si
 
 ### 更新
 
-同じ1行をもう一度実行します。自動では更新されません。新しい版を入れると、Omarchy では fcitx5 も再起動します。ほかの環境では、自分で fcitx5 を再起動してください。
+同じ1行をもう一度実行します。自動では更新されません。パネルが入っていれば、パネルも更新します。新しい版を入れると、Omarchy では fcitx5 も再起動します。ほかの環境では、自分で fcitx5 を再起動してください。
 
 ### 外す
 
 ```bash
 omakana disable
 sudo pacman -Rns omakana
+omarchy plugin remove eiei114.omakana   # パネルも入れたとき
 ```
 
 ## 最初の変換
@@ -124,9 +131,11 @@ sudo pacman -Rns omakana
 
 ## 上部バーのパネル
 
-Omakana を上部バーから操作する別のリポジトリがあります: [eiei114/omakana-panel](https://github.com/eiei114/omakana-panel)。
+Omakana を上部バーから操作するパネルです。Omarchy では、[上の1行](#1行で入れる)で一緒に入ります。別のリポジトリにあります: [eiei114/omakana-panel](https://github.com/eiei114/omakana-panel)。
 
 <img src="https://raw.githubusercontent.com/eiei114/omakana-panel/main/preview.ja.png" alt="Omakana のパネル。日本語入力と入力履歴の切り替え、見返したい入力の一覧、新しい版の確認が並ぶ" width="360">
+
+パネルだけを入れるとき（手動で入れた、外したあとで入れ直すなど）は、こうします。
 
 ```bash
 omarchy plugin add https://github.com/eiei114/omakana-panel --enable
