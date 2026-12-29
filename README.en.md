@@ -12,6 +12,8 @@
 
 [Install](#install) · [Usage](#usage) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Development](#development)
 
+<img src="assets/demo.gif" alt="Typing konoIMEhabennri, githubnokusa and kisyade in a terminal, converted to このIMEは便利, githubの草 and 汽車で" width="800">
+
 </div>
 
 ```bash
@@ -30,7 +32,8 @@ curl -fsSL https://raw.githubusercontent.com/eiei114/omakana/main/install.sh | b
 - **Typos** — fixes typos like `susumetekudsai`.
 - **Homophones and learning** — offers homophones as candidates, and puts the ones you pick first next time.
 - **Speed** — converts a short phrase in about 5 ms (measured on a 2020 laptop with an i7-1068NG7). No GPU.
-- **No network** — conversion runs only with the model on your machine.
+- **No network** — conversion runs only with the model on your machine. The one exception is [optimizing](#optimizing), which is off by default.
+- **Your own dictionary** — add words yourself, or show an agent the input you corrected and let it add the missing ones.
 - **Works alongside Mozc** — can be installed alongside Mozc and other input methods and switched between them.
 - **History is off by default** — input history is not stored unless you turn it on.
 
@@ -118,6 +121,8 @@ sudo pacman -Rns omakana
 
 There is a separate repository for a bar widget that controls Omakana: [eiei114/omakana-panel](https://github.com/eiei114/omakana-panel).
 
+<img src="https://raw.githubusercontent.com/eiei114/omakana-panel/main/preview.png" alt="The Omakana panel, with switches for Japanese input and input history, a list of input to look back at, and a check for a new version" width="360">
+
 ```bash
 omarchy plugin add https://github.com/eiei114/omakana-panel --enable
 ```
@@ -126,6 +131,7 @@ It works on Omarchy 4.5 or later.
 
 - See whether Omakana is on, and switch it.
 - Turn input history on and off, see how much it holds, look back at input you had to correct in the last 7 days, and check for a new version.
+- [Optimize](#optimizing) now, or choose how many new entries it takes to do so automatically.
 
 ## Configuration
 
@@ -141,6 +147,9 @@ It works on Omarchy 4.5 or later.
 | `omakana history off` | Stop keeping input history |
 | `omakana history report` | Show input that seems to have converted badly. `--days 7` limits it to the last 7 days, `--limit` sets the maximum lines per group, and `--json` prints JSON |
 | `omakana history clear` | Delete the history and the candidates it learned from |
+| `omakana words` | List your dictionary |
+| `omakana words add READING TEXT` | Add a word to your dictionary. `omakana words remove READING` removes it |
+| `omakana optimize` | Show an agent the input you corrected, and add the missing words to your dictionary |
 | `omakana --version` | Show the version number |
 
 ### Input history
@@ -157,6 +166,41 @@ omakana history clear
 - It stores the time, the keys you typed, the committed text, the candidates and the app's name in `~/.local/state/omakana/`, readable only by you.
 - Input that an app marks as a password field is not stored. Passwords typed in a terminal such as `sudo` cannot be told apart: turn Omakana off before typing one.
 
+### Your dictionary
+
+```bash
+omakana words add おまーきー Omarchy   # oma-ki- now offers Omarchy first
+omakana words                          # list
+omakana words remove おまーきー
+```
+
+- Write the reading in kana. A new word is used from the next conversion, without restarting fcitx5.
+- Readings of three characters or more also work inside a phrase, like `oma-ki-nosettei` (Omarchyの設定).
+- The words are kept in `~/.local/share/omakana/words.tsv`.
+
+### Optimizing
+
+This shows Omarchy's default agent the input that converted badly and that you corrected, and adds the missing words to your
+dictionary. **It is off by default**, and needs input history to be on.
+
+```bash
+omakana optimize --show      # see what the agent would get, without sending anything
+omakana optimize             # do it now
+omakana optimize --undo      # remove the words added last
+omakana optimize --auto 300  # do it after every 300 new entries (needs the panel)
+omakana optimize --auto off
+```
+
+- **If your agent's model runs elsewhere, what the agent gets is sent there.**
+- The agent gets up to 150 inputs you corrected since the last time (the keys, the candidates, the text you picked, and what you
+  retyped) and your dictionary. It does not get input you committed without correcting, input you dropped before converting,
+  times or app names.
+- The agent runs in an empty folder, with its tools removed or restricted, and only answers. `omakana` writes the dictionary: it drops malformed words, never changes a
+  reading that is already there, and adds at most 30 words at a time.
+- It works with fx, Claude Code, Codex and Pi. Set `OMAKANA_AGENT` to use another.
+- After an automatic run fails, it waits 6 hours before trying again.
+- The panel sends a notification when an automatic run adds words, lists them, and lets you remove them one by one.
+
 ### Environment variables
 
 A non-empty value makes Omakana use that file or setting.
@@ -167,6 +211,7 @@ A non-empty value makes Omakana use that file or setting.
 | `OMAKANA_LOANWORDS` | Path to the katakana word file. Without it, Omakana looks for `loanwords.tsv` in the same order |
 | `OMAKANA_HOMOPHONES` | Path to the homophone candidate file. Without it, Omakana looks for `homophones.tsv` in the same order |
 | `OMAKANA_HISTORY` | `1` keeps input history; any other value does not. Without it, `~/.local/state/omakana/enabled` decides |
+| `OMAKANA_AGENT` | The command used for optimizing. It reads the question on standard input and writes the answer to standard output. Without it, Omarchy's default agent is used |
 
 ## How it works
 
@@ -179,7 +224,7 @@ A non-empty value makes Omakana use that file or setting.
 |---|---|
 | `core/` | Romaji reading, English word boundaries, typo suggestions (Rust) |
 | `engine/` | zenz inference (Rust), with the same results as llama.cpp |
-| `src/` | fcitx5 addon, homophones, learning and history (C++) |
+| `src/` | fcitx5 addon, homophones, learning, history and your dictionary (C++) |
 | `data/` | Dictionaries built from JMdict. Can be rebuilt with `scripts/` |
 
 ## Troubleshooting
@@ -223,7 +268,6 @@ systemctl --user restart omarchy-fcitx5
 ## Limitations
 
 - Changing phrase boundaries, or converting only part of a sentence again
-- Registering words in a dictionary
 - Kana input, AZIK and other non-romaji input
 - Running on ARM (aarch64) machines
 - Fixing typos like `koruiu` (こういう) that still read as a sequence of words. Inputs that do not form words (`hyoujisitehoii`) get the corrected suggestion as the second candidate
@@ -242,6 +286,8 @@ sudo install -Dm644 model.gguf /usr/share/omakana/model.gguf
 ```
 
 `model.gguf` is `ggml-model-Q8_0.gguf` from [zenz-v3.5-xsmall](https://huggingface.co/Miwa-Keita/zenz-v3.5-xsmall-gguf).
+
+To record the animation at the top again, run `scripts/demo.sh omakana-*-x86_64.pkg.tar.zst assets/demo.gif`. The top of the script lists what it needs.
 
 ## Contributing
 

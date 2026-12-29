@@ -1,6 +1,6 @@
 # Maintainer: eiei114 <60887155+eiei114@users.noreply.github.com>
 pkgname=omakana
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc="Japanese input method for fcitx5 that converts with a small local LLM"
 arch=('x86_64')

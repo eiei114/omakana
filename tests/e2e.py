@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """動いている fcitx5 にキーを送り、確定した文字列を確かめる。tests/e2e.sh から呼ぶ。"""
+import subprocess
 import sys
 import time
 
@@ -199,7 +200,28 @@ def test_learned():
     check(["記者"], "kisya", "<sp>", "<cr>")
 
 
+def test_words():
+    """自分の辞書に加えた語が、fcitx5 を起動し直さなくても、単独でも文の中でも出るか。"""
+    words = lambda *args: subprocess.run(["scripts/omakana", "words", *args], check=True, stdout=subprocess.DEVNULL)
+    check(["オマーキー"], "oma-ki-", "<sp>", "<cr>")
+    words("add", "おまーきー", "Omarchy")
+    words("add", "ぜんず", "zenz")
+    words("add", "ので", "Node")
+    check(["Omarchy"], "oma-ki-", "<sp>", "<cr>")
+    check(["Omarchyの設定"], "oma-ki-nosettei", "<sp>", "<cr>")
+    check(["新しいOmarchyを使う"], "atarasiioma-ki-wotukau", "<sp>", "<cr>")
+    check(["githubのOmarchy"], "githubnooma-ki-", "<sp>", "<cr>")
+    check(["Omarchyでzenzを使う"], "oma-ki-dezennzuwotukau", "<sp>", "<cr>")
+    check(["Node"], "node", "<sp>", "<cr>")
+    check(["使うので"], "tukaunode", "<sp>", "<cr>")  # 短い語は文の中では使わない
+    # 選び直したものは、辞書より先に出す
+    check(["オマーキー"], "oma-ki-", "<sp>", "2")
+    check(["オマーキー"], "oma-ki-", "<sp>", "<cr>")
+    words("remove", "ぜんず")
+    check(["全図"], "zennzu", "<sp>", "<cr>")
+
+
 context = connect()
-{"conversion": test_conversion, "learning": test_learning, "learned": test_learned}[sys.argv[1]]()
+{"conversion": test_conversion, "learning": test_learning, "learned": test_learned, "words": test_words}[sys.argv[1]]()
 print(f"{sys.argv[1]}: {failures} failures")
 sys.exit(failures != 0)

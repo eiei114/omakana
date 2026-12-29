@@ -4,15 +4,15 @@ version = 4
 
 [[package]]
 name = "omakana-core"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "omakana-engine"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "omakana-ffi"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "omakana-core",
  "omakana-engine",

@@ -12,6 +12,8 @@
 
 [入れる](#入れる) · [使い方](#使い方) · [設定](#設定) · [困ったとき](#困ったとき) · [開発](#開発)
 
+<img src="assets/demo.gif" alt="端末で konoIMEhabennri、githubnokusa、kisyade と打ち、「このIMEは便利」「githubの草」「汽車で」に変換する様子" width="800">
+
 </div>
 
 ```bash
@@ -30,7 +32,8 @@ curl -fsSL https://raw.githubusercontent.com/eiei114/omakana/main/install.sh | b
 - **打ち間違い** — `susumetekudsai` のような打ち間違いを直します。
 - **同じ読みの候補と学習** — 同じ読みの漢字を候補に並べ、選んだものを次から先に出します。
 - **速さ** — 短い文なら約 5 ミリ秒で変換します（2020 年のノート PC、i7-1068NG7 で計測）。GPU は使いません。
-- **外部と通信しない** — 変換は手元のモデルだけで行います。
+- **外部と通信しない** — 変換は手元のモデルだけで行います。例外は、初めは止まっている[最適化](#最適化)だけです。
+- **自分の辞書** — 語を登録できます。直した入力をエージェントに見せて、足りない語を加えさせることもできます。
 - **Mozc と共存** — Mozc などと一緒に入れて、切り替えながら使えます。
 - **履歴は初めはオフ** — 入力履歴は初めは残しません。
 
@@ -118,6 +121,8 @@ sudo pacman -Rns omakana
 
 Omakana を上部バーから操作する別のリポジトリがあります: [eiei114/omakana-panel](https://github.com/eiei114/omakana-panel)。
 
+<img src="https://raw.githubusercontent.com/eiei114/omakana-panel/main/preview.ja.png" alt="Omakana のパネル。日本語入力と入力履歴の切り替え、見返したい入力の一覧、新しい版の確認が並ぶ" width="360">
+
 ```bash
 omarchy plugin add https://github.com/eiei114/omakana-panel --enable
 ```
@@ -126,6 +131,7 @@ Omarchy 4.5 以降で使えます。
 
 - Omakana がオンかどうかを見て、切り替えられます。
 - 入力履歴のオンとオフ、件数の表示、直近7日で直した入力の見返し、新しい版の確認ができます。
+- [最適化](#最適化)を今すぐ行ったり、入力が何件たまるごとに自動で行うかを選んだりできます。
 
 ## 設定
 
@@ -141,6 +147,9 @@ Omarchy 4.5 以降で使えます。
 | `omakana history off` | 入力履歴を残さない |
 | `omakana history report` | うまく変換できなかったらしい入力を出す。`--days 7` で直近7日、`--limit` で区分ごとの最大行数、`--json` で JSON |
 | `omakana history clear` | 履歴と、覚えた候補を消す |
+| `omakana words` | 自分の辞書の一覧を出す |
+| `omakana words add 読み 表記` | 自分の辞書に加える。`omakana words remove 読み` で外す |
+| `omakana optimize` | 直した入力をエージェントに見せて、足りない語を辞書に加える |
 | `omakana --version` | 版の番号を出す |
 
 ### 入力履歴
@@ -158,6 +167,40 @@ omakana history clear           # 消す
 - アプリがパスワード欄と知らせた入力は残しません。端末の `sudo` などは区別できないので、
   パスワードを打つときは Omakana をオフにしてください。
 
+### 自分の辞書
+
+```bash
+omakana words add おまーきー Omarchy   # oma-ki- で Omarchy が先頭に出る
+omakana words                          # 一覧
+omakana words remove おまーきー
+```
+
+- 読みはかなで書きます。加えた語は、fcitx5 を再起動しなくても次の変換から使います。
+- 3文字以上の読みは、`oma-ki-nosettei`（Omarchyの設定）のように文の中でも使います。
+- `~/.local/share/omakana/words.tsv` に置きます。
+
+### 最適化
+
+Omarchy の既定のエージェントに、うまく変換できず直した入力を見せて、足りない語を自分の辞書に加えます。
+**初めは止まっています。** 使うには、入力履歴をオンにします。
+
+```bash
+omakana optimize --show      # エージェントに渡す内容を見る（何も送らない）
+omakana optimize             # 今すぐ行う
+omakana optimize --undo      # 最後に加えた語を外す
+omakana optimize --auto 300  # 入力が300件たまるごとに自動で行う（パネルが要る）
+omakana optimize --auto off
+```
+
+- **エージェントのモデルが外部にあれば、渡した内容は外部に送られます。**
+- 渡すのは、前回より後に直した入力（打ったキー、候補、選んだ文字列、打ち直した文字列）を最大150件と、自分の辞書です。
+  直さずに確定した入力、変換せずに取り消した入力、日時、アプリ名は渡しません。
+- エージェントは空のフォルダで、道具を外すか許可なしでは使えない設定で動かし、答えだけを受け取ります。辞書に書くのは `omakana` で、形の合わないものは捨て、
+  もう辞書にある読みは変えません。1回に加えるのは30語までです。
+- 使えるエージェントは fx、Claude Code、Codex、Pi です。ほかは `OMAKANA_AGENT` で指定できます。
+- 自動で失敗したときは、6時間あけて試し直します。
+- 自動で語が加わると、パネルが通知を出します。加わった語はパネルで見られ、1つずつでも外せます。
+
 ### 環境変数
 
 空でない値を入れると、そのファイルや設定を使います。
@@ -168,6 +211,7 @@ omakana history clear           # 消す
 | `OMAKANA_LOANWORDS` | カタカナ語のファイルのパス。指定がなければ `loanwords.tsv` を同じ順に探す |
 | `OMAKANA_HOMOPHONES` | 同じ読みの候補のファイルのパス。指定がなければ `homophones.tsv` を同じ順に探す |
 | `OMAKANA_HISTORY` | `1` なら入力履歴を残し、それ以外なら残さない。指定がなければ `~/.local/state/omakana/enabled` の有無で決まる |
+| `OMAKANA_AGENT` | 最適化に使うコマンド。標準入力で質問を受け取り、標準出力に答えを書く。指定がなければ Omarchy の既定のエージェント |
 
 ## しくみ
 
@@ -180,7 +224,7 @@ omakana history clear           # 消す
 |---|---|
 | `core/` | ローマ字の読み、英単語の区切り、打ち間違いの案 (Rust) |
 | `engine/` | zenz の推論 (Rust)。llama.cpp と同じ結果になる |
-| `src/` | fcitx5 のアドオン、同音語、学習、履歴 (C++) |
+| `src/` | fcitx5 のアドオン、同音語、学習、履歴、自分の辞書 (C++) |
 | `data/` | JMdict から作った辞書。`scripts/` で作り直せる |
 
 ## 困ったとき
@@ -224,7 +268,6 @@ systemctl --user restart omarchy-fcitx5
 ## まだできないこと
 
 - 文節の区切りを変えること、文の一部だけを変換し直すこと
-- 辞書への単語登録
 - かな入力、AZIK などのローマ字以外の入力
 - ARM (aarch64) のマシンで動かすこと
 - `koruiu`（こういう）のように、間違えても単語の並びとして読める打ち間違いを直すこと。
@@ -244,6 +287,8 @@ sudo install -Dm644 model.gguf /usr/share/omakana/model.gguf
 ```
 
 `model.gguf` は [zenz-v3.5-xsmall](https://huggingface.co/Miwa-Keita/zenz-v3.5-xsmall-gguf) の `ggml-model-Q8_0.gguf` です。
+
+先頭の動く画像は `scripts/demo.sh omakana-*-x86_64.pkg.tar.zst assets/demo.gif` で撮り直せます。要るものはスクリプトの先頭に書いてあります。
 
 ## 参加する
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 普段の設定に触れずに fcitx5 を起動し、有効化、キー入力、確定、学習を確かめる。
+# 普段の設定に触れずに fcitx5 を起動し、有効化、キー入力、確定、自分の辞書、学習を確かめる。
 #   tests/e2e.sh model.gguf        (make の後に)
 #   tests/e2e.sh --installed       (パッケージで /usr に入れた後に)
 set -euo pipefail
@@ -48,6 +48,7 @@ if [[ -e $work/state/omakana ]]; then
   echo "history was written although it is off"
   exit 1
 fi
+run words
 XDG_STATE_HOME="$work/state" scripts/omakana history on >/dev/null
 run learning
 run learned

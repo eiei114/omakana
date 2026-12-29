@@ -49,21 +49,22 @@ std::string existingPath(const std::string &path) {
     return {};
 }
 
+// ~/.local/share/omakana の中のパス。ファイルがなくても返す。
+std::string userDataPath(const std::string &name) {
+    if (const char *data = std::getenv("XDG_DATA_HOME"); data && *data == '/') {
+        return std::string(data) + "/omakana/" + name;
+    }
+    const char *home = std::getenv("HOME");
+    return home && *home ? std::string(home) + "/.local/share/omakana/" + name : std::string();
+}
+
 // 環境変数、~/.local/share/omakana、インストール先の順に探す。
 std::string resolveDataPath(const char *variable, const std::string &name) {
     if (const char *env = std::getenv(variable); env && *env) {
         return env;
     }
-    std::string home;
-    if (const char *data = std::getenv("XDG_DATA_HOME"); data && *data == '/') {
-        home = data;
-    } else if (const char *h = std::getenv("HOME"); h && *h) {
-        home = std::string(h) + "/.local/share";
-    }
-    if (!home.empty()) {
-        if (auto p = existingPath(home + "/omakana/" + name); !p.empty()) {
-            return p;
-        }
+    if (auto p = existingPath(userDataPath(name)); !p.empty()) {
+        return p;
     }
     return existingPath(std::string(OMAKANA_DATADIR "/") + name);
 }
@@ -500,6 +501,7 @@ OmakanaEngine::OmakanaEngine(Instance *instance)
     } else {
         FCITX_INFO() << "omakana: homophones.tsv not found";
     }
+    userWords_.setPath(userDataPath("words.tsv"));
     const auto choices = loadChoices();
     size_t learned = 0;
     for (const auto &choice : choices) {
@@ -573,6 +575,50 @@ std::string OmakanaEngine::convertReading(const std::string &hiragana,
         }
     }
     return whole;
+}
+
+std::vector<std::string> OmakanaEngine::userCandidates(const std::string &hiragana) {
+    userWords_.refresh();
+    std::vector<std::string> out = userWords_.exact(hiragana);
+    if (!out.empty()) {
+        return out;
+    }
+    // 読みの一部が辞書の語なら、残りだけを変換してつなぐ。
+    // 残りが単語の並びにならないときは、別の言葉の一部と重なっただけとみなす。
+    std::string text;
+    bool readable = true;
+    const auto addRest = [&](const std::string &rest) {
+        if (rest.empty()) {
+            return;
+        }
+        bool known = false;
+        homophones_.readingCost(rest, known);
+        readable = readable && (known || hasProtectedText(rest));
+        // 1文字だけなら助詞なので、かなのままにする。
+        const std::string converted =
+            !readable || utf8::length(rest) == 1 ? std::string() : convertReading(rest);
+        text += converted.empty() ? rest : converted;
+    };
+    size_t from = 0;
+    while (readable) {
+        const auto match = userWords_.find(hiragana, from);
+        if (match.text.empty()) {
+            break;
+        }
+        addRest(hiragana.substr(from, match.at - from));
+        text += match.text;
+        from = match.at + match.length;
+    }
+    if (from == 0) {
+        return {};
+    }
+    addRest(hiragana.substr(from));
+    return readable ? std::vector<std::string>{text} : std::vector<std::string>();
+}
+
+bool OmakanaEngine::isUserWord(const std::string &raw) {
+    userWords_.refresh();
+    return !userWords_.exact(coreRomajiConvert(raw, true)).empty();
 }
 
 std::vector<std::string> OmakanaEngine::fixTypos(const std::string &raw,
@@ -799,7 +845,7 @@ void OmakanaState::keyEvent(KeyEvent &keyEvent) {
         if (sym == FcitxKey_space) {
             if (!rawInput_.empty() &&
                 (previewIsLatin() || shouldCommitLatinOnSpace()) &&
-                engine_->fixTypos(rawInput_).empty()) {
+                engine_->fixTypos(rawInput_).empty() && !engine_->isUserWord(rawInput_)) {
                 commitCurrent(true);
             } else {
                 startConversion(false);
@@ -996,11 +1042,16 @@ void OmakanaState::startConversion(bool preferLatin) {
     addUnique(candidates_, hira);
     addUnique(candidates_, latin);
     addUnique(candidates_, rawInput_);
-    // 同じ読みで前に選んだ候補を先頭にする。
-    if (const std::string chosen = engine_->learning().chosen(hira);
-        !chosen.empty() && !(defaultLatin && preferLatin)) {
-        std::erase(candidates_, chosen);
-        candidates_.insert(candidates_.begin(), chosen);
+    // 利用者の辞書の語、その前に、同じ読みで前に選んだ候補を置く。
+    if (!(defaultLatin && preferLatin)) {
+        auto first = engine_->userCandidates(hira);
+        if (const std::string chosen = engine_->learning().chosen(hira); !chosen.empty()) {
+            first.insert(first.begin(), chosen);
+        }
+        for (auto it = first.rbegin(); it != first.rend(); ++it) {
+            std::erase(candidates_, *it);
+            candidates_.insert(candidates_.begin(), *it);
+        }
     }
     if (candidates_.empty()) {
         candidates_.push_back(hira.empty() ? rawInput_ : hira);

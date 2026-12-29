@@ -14,6 +14,7 @@
 
 #include "homophones.h"
 #include "learning.h"
+#include "words.h"
 #include "zenz.h"
 
 namespace fcitx {
@@ -44,6 +45,10 @@ public:
     // ひらがなの読みを変換する。結果を読みのとおりに読めないときは、区切って変換し直す。
     // 読めなかった変換結果は misread に入れる。
     std::string convertReading(const std::string &hiragana, std::string *misread = nullptr);
+    // 利用者の辞書を使った変換。使える語がなければ空。
+    std::vector<std::string> userCandidates(const std::string &hiragana);
+    // 打ったキーの読みが、そのまま利用者の辞書の語か。
+    bool isUserWord(const std::string &raw);
     const Learning &learning() const { return learning_; }
     void learn(const std::string &raw, const std::string &first,
                const std::string &chosen);
@@ -57,6 +62,7 @@ private:
     std::unordered_map<std::string, std::string> convertCache_;
     Homophones homophones_;
     Learning learning_;
+    UserWords userWords_;
 };
 
 class OmakanaEngineFactory : public AddonFactory {
