@@ -13,7 +13,7 @@ _model=3f1dd14ab8e172e9be09ed02b9772678b9b5705a
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"
         "zenz-v3.5-xsmall-$_model.gguf::https://huggingface.co/Miwa-Keita/zenz-v3.5-xsmall-gguf/resolve/$_model/ggml-model-Q8_0.gguf")
 noextract=("zenz-v3.5-xsmall-$_model.gguf")
-sha256sums=('d77a13e4947f7f01c3d57af0543d78d89d0af646252fc04d11dcb190e4a29f2d'
+sha256sums=('fd97c4c970ce2d198553a5924cde1588c5d2bc023f77e0eea69cf00073883563'
             '47267b1158ef284d6b1229afd96c66ac6e1c520c41f73219792c49c9381df64b')
 
 build() {
