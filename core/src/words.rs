@@ -34,9 +34,9 @@ const KNOWN: &[&str] = &[
     "ffmpeg", "figma", "firebase", "firefox", "frontend", "gemini", "ghostty", "gif", "gitlab",
     "gmail", "golang", "google", "graphql", "homebrew", "instagram", "ios",
     "ipad", "iphone", "jpg", "kotlin",
-    "kitty", "kubernetes", "localhost", "macos", "mcp", "mysql", "neovim",
+    "kitty", "kubernetes", "localhost", "macbook", "macos", "mcp", "mysql", "neovim",
     "nextjs", "nodejs", "notion", "npx", "oauth", "openai", "png",
-    "pnpm", "postgres", "postgresql", "readme", "redis", "release", "roblox", "session",
+    "pnpm", "postgres", "postgresql", "pro", "promo", "proto", "readme", "redis", "release", "roblox", "session",
     "slack", "sqlite", "supabase", "svg", "terminal", "tmux", "todo", "token",
     "twitter", "typescript", "ubuntu", "vercel", "vscode", "webhook",
     "windows", "workspace", "xcode", "youtube", "zed", "zsh",
@@ -61,6 +61,14 @@ const READABLE_WORDS: &[&str] = &[
     "api", "audio", "button", "cache", "code", "cookie", "data", "device",
     "file", "image", "issue", "java", "linux", "module", "notion", "page", "queue",
     "release", "save", "session", "todo", "token", "value", "video",
+];
+
+/// 助詞が続けばファイル名とみなす拡張子 ("main.rsno")。
+/// "go" や "c" "h" のようにローマ字の始まりになるものは、句点の後の日本語と区別できない。
+const EXTENSIONS: &[&str] = &[
+    "cpp", "css", "csv", "gif", "hpp", "html", "jpg", "js", "json", "jsonl", "jsx", "log",
+    "luau", "md", "mp3", "mp4", "pdf", "png", "py", "qml", "rs", "sh", "sql", "svg", "toml", "ts",
+    "tsv", "tsx", "txt", "xml", "yaml", "yml", "zip",
 ];
 
 fn dictionary() -> &'static [&'static str] {
@@ -89,6 +97,16 @@ pub fn is_readable_word(word: &str, rest: &str) -> bool {
     // 「届く」「届かない」「届けて」は "todo" + k... と同じ綴りになる。
     let verb = word == "todo" && rest.starts_with('k') && !["kei", "kara"].iter().any(|s| rest.starts_with(s));
     READABLE_WORDS.contains(&word) && !verb
+}
+
+/// ファイル名 ("llam.cpp")。
+pub fn is_file_name(word: &str) -> bool {
+    word.rsplit_once('.').is_some_and(|(stem, extension)| {
+        EXTENSIONS.contains(&extension)
+            && stem.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && stem.ends_with(|c: char| c.is_ascii_alphanumeric())
+            && stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+    })
 }
 
 /// 英単語 + 番号 ("python3", "node18", "sha256")。

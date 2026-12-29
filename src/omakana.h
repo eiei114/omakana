@@ -39,7 +39,11 @@ public:
     std::vector<std::string> englishForKatakana(const std::string &katakana) const;
     const Homophones &homophones() const { return homophones_; }
     // 打ち間違いを直した入力を、自然な順に返す。直す必要も見込みもなければ空。
-    std::vector<std::string> fixTypos(const std::string &raw) const;
+    // suggestion は、元のままでもかなとして読める入力か。直した案は控えめに出す。
+    std::vector<std::string> fixTypos(const std::string &raw, bool *suggestion = nullptr) const;
+    // ひらがなの読みを変換する。結果を読みのとおりに読めないときは、区切って変換し直す。
+    // 読めなかった変換結果は misread に入れる。
+    std::string convertReading(const std::string &hiragana, std::string *misread = nullptr);
     const Learning &learning() const { return learning_; }
     void learn(const std::string &raw, const std::string &first,
                const std::string &chosen);

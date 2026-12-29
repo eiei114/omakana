@@ -1,5 +1,6 @@
 mod words;
 
+use std::collections::HashSet;
 use std::slice;
 use std::sync::OnceLock;
 
@@ -311,13 +312,34 @@ fn neighbors(c: u8) -> &'static str {
     }
 }
 
+/// 英単語で始まるか ("authenticationtoken")。
+/// "pussyu" (プッシュ) のように、末尾の "y" が次の母音と拗音を作るときは英単語とみなさない。
+fn starts_with_dictionary_word(s: &str) -> bool {
+    (5..s.len()).any(|i| {
+        let (word, next) = (&s[..i], s.as_bytes()[i] as char);
+        words::in_dictionary(word) && !is_readable(word) && !(word.ends_with('y') && is_vowel(next))
+    })
+}
+
 /// 1か所直せばローマ字として読める案を、直し方の自然な順に (直し方の点数, 案) で返す。
-/// 英単語らしい入力と、直さなくても読める入力では空。点数は小さいほど自然。
+/// 英単語らしい入力では空。点数は小さいほど自然。
 ///
+/// かなとして読める入力 ("koruiu") にも案を返す。直すかどうかは、読みが単語の並びに
+/// なるかを辞書で調べられる呼び出し側が決める。
 /// 長い入力では案が増えて重くなるので直さない。
 fn typo_fixes(raw: &str) -> Vec<(u32, String)> {
     const MAX_LENGTH: usize = 100;
+    const MAX_READABLE_LENGTH: usize = 60;
+    const SPELLING: u32 = 1; // 仮名遣いの違い。src/omakana.cpp の kSpelling と同じ
     if raw.len() > MAX_LENGTH {
+        return Vec::new();
+    }
+    // 知っている英単語で区切れたなら、打ち間違いではない ("konogitno")。
+    if segments(raw, false).is_some() && !splits_unknown_word(raw) {
+        return Vec::new();
+    }
+    let readable = is_readable(raw) && !has_uppercase(raw);
+    if readable && raw.len() > MAX_READABLE_LENGTH {
         return Vec::new();
     }
     let letters = raw.trim_end_matches(['.', ',', '?', '!']);
@@ -330,24 +352,29 @@ fn typo_fixes(raw: &str) -> Vec<(u32, String)> {
         || (fixed == 1)
         || body.contains(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
         || has_foreign_spelling(body)
-        || !(should_commit_latin_impl(raw)
+        || !(readable
+            || should_commit_latin_impl(raw)
             || is_mistyped_japanese(raw, false)
             || splits_unknown_word(raw))
         || is_english_text(raw)
         || words::is_name(&lower)
         || words::is_name(body)
-        || words::starts_dictionary_word(body)
-        || (5..body.len()).any(|i| words::in_dictionary(&body[..i]) && !is_readable(&body[..i]))
+        || (!readable && words::starts_dictionary_word(body))
+        || starts_with_dictionary_word(body)
     {
         return Vec::new();
     }
     let mut out: Vec<(u32, String)> = Vec::new();
+    let mut seen = HashSet::from([raw.to_string()]);
     let mut push = |cost: u32, s: String| {
+        if !seen.insert(s.clone()) {
+            return;
+        }
         let body = s[fixed..].trim_end_matches(['.', ',', '?', '!']);
         let ok = !has_foreign_spelling(body)
             && is_readable(body)
             && (fixed == 0 || segments(&s, false).is_some());
-        if ok && !out.iter().any(|(_, t)| *t == s) {
+        if ok {
             out.push((cost, s));
         }
     };
@@ -355,6 +382,40 @@ fn typo_fixes(raw: &str) -> Vec<(u32, String)> {
     let end = letters.len();
     let vowel = |i: usize| bytes.get(i).is_some_and(|&b| is_vowel(b as char));
     let replaced = |from: usize, to: usize, with: &str| format!("{}{with}{}", &raw[..from], &raw[to..]);
+    if readable {
+        // 「じ」と「ぢ」、「ず」と「づ」の取り違え ("tijimu" -> ちぢむ)
+        for (wrong, right) in [("ji", "di"), ("zi", "di"), ("zu", "du"), ("di", "ji"), ("du", "zu")] {
+            for (i, _) in letters.match_indices(wrong) {
+                push(SPELLING, replaced(i, i + 2, right));
+            }
+        }
+        for i in fixed..end {
+            // 余分な "n" と、押しすぎた母音 ("so-sunno" -> "so-suno"、"teiiidesu" -> "teiidesu")
+            if letters[i..].starts_with("nn") && vowel(i + 2) || vowel(i) && bytes[i] == raw.as_bytes()[i.max(1) - 1] && i > fixed {
+                push(0, replaced(i, i + 1, ""));
+            }
+            // 長音の位置の間違い ("daunnrodo-" -> "daunnro-do")
+            if bytes[i] == b'-' {
+                for to in [i.saturating_sub(2), i.saturating_sub(3), i + 3, i + 4] {
+                    if to > fixed && to <= end {
+                        let mut s = replaced(i, i + 1, "");
+                        s.insert(if to > i { to - 1 } else { to }, '-');
+                        push(2, s);
+                    }
+                }
+            }
+            // 余分な「ん」
+            if letters[i..].starts_with("nn") {
+                push(3, replaced(i, i + 2, ""));
+            }
+            // 母音の間の子音の打ち漏らし ("hoii" -> "hosii")
+            if i > fixed && vowel(i) && vowel(i - 1) {
+                for c in "kstnhmyrwgzdbpj".chars() {
+                    push(3, replaced(i, i, c.encode_utf8(&mut [0; 4])));
+                }
+            }
+        }
+    }
     // 母音の打ち漏らし
     for i in fixed + 1..=end {
         if is_consonant(bytes[i - 1] as char) && !(i < end && vowel(i)) {
@@ -472,15 +533,15 @@ fn is_japanese_rest(rest: &str, preview: bool) -> bool {
         && (starts_with_follower(rest) || starts_with_suffix(rest) || converter_for(rest).hiragana.chars().count() >= 3)
 }
 
+/// 1語とみなす英単語の最大の長さ。長い入力で調べる範囲を抑える。
+const MAX_WORD: usize = 32;
+
 /// 英単語とローマ字が続いた入力 ("githubno", "konoslackde") を分ける。
 ///
 /// - 全体がローマ字として読めるときは日本語を優先し、`words::is_readable_word`
 ///   の語に助詞が続くときだけ分ける。
 /// - 全体が英単語かその打ちかけなら分けない ("include" を "inclu" + "で" にしない)。
 /// - 英単語の前の日本語は、助詞で終わるときだけ認める。
-/// 1語とみなす英単語の最大の長さ。長い入力で調べる範囲を抑える。
-const MAX_WORD: usize = 32;
-
 fn word_segments(raw: &str, preview: bool) -> Option<Vec<(bool, &str)>> {
     let lower = raw.to_ascii_lowercase();
     if words::is_name(&lower) || words::in_dictionary(&lower) {
@@ -488,15 +549,17 @@ fn word_segments(raw: &str, preview: bool) -> Option<Vec<(bool, &str)>> {
     }
     let readable = !has_uppercase(raw) && is_readable(raw);
     let is_word = |word: &str| {
-        words::is_name(word) || (word.len() >= 4 && words::in_dictionary(word) && !is_readable(word))
+        words::is_name(word) || words::is_file_name(word) || (word.len() >= 4 && words::in_dictionary(word) && !is_readable(word))
     };
 
     for end in (2..raw.len().min(MAX_WORD + 1)).rev() {
         let (word, rest) = (&lower[..end], &raw[end..]);
         let accepted = if readable {
             // "n" で終わる語は、次の "n" や "y" と結びつく。
-            words::is_readable_word(word, rest)
-                && (starts_with_follower(rest) || starts_with_suffix(rest))
+            // 「つぁ」「つぉ」は日本語にまず出ないので、"gitsousa" は "git" + "そうさ" と読む。
+            let git = word == "git" && ["sa", "si", "se", "so"].iter().any(|s| rest.starts_with(s));
+            (git || words::is_readable_word(word, rest))
+                && (git || starts_with_follower(rest) || starts_with_suffix(rest))
                 && !(word.ends_with('n') && rest.starts_with(['n', 'y']))
         } else {
             is_word(word) && (word.len() >= 3 || starts_with_follower(rest) || starts_with_suffix(rest))
@@ -588,8 +651,7 @@ fn is_mistyped_japanese(raw: &str, preview: bool) -> bool {
     if has_foreign_spelling(letters) || words::starts_dictionary_word(letters) || words::is_name(letters) {
         return false;
     }
-    // 英単語で始まるもの ("authenticationtoken")
-    if (5..letters.len()).any(|i| words::in_dictionary(&letters[..i]) && !is_readable(&letters[..i])) {
+    if starts_with_dictionary_word(letters) {
         return false;
     }
     let mut c = converter_for(raw);
@@ -886,6 +948,10 @@ mod tests {
             ("todorisuto", "todoりすと"), ("slackyou", "slackよう"), ("iPhonebann", "iPhoneばん"),
             ("filemei", "fileめい"), ("pckei", "pcけい"), ("konopckei", "このpcけい"),
             ("roamni", "roamに"), ("pi-roamno", "pi-roamの"),
+            ("gitsousanotabini", "gitそうさのたびに"), ("konogitnobubunndake", "このgitのぶぶんだけ"),
+            ("sousanihookwokakete", "そうさにhookをかけて"), ("llam.cppno", "llam.cppの"),
+            ("README.mdwohiraku", "README.mdをひらく"), ("foo.test.tsni", "foo.test.tsに"),
+            ("pronohounimo", "proのほうにも"),
         ] {
             assert_eq!(mixed_kana(raw, false).as_deref(), Some(want), "{raw}");
             assert!(!should_commit_latin_impl(raw), "{raw}");
@@ -895,10 +961,11 @@ mod tests {
             "typescript", "website", "authentication",
             "authenticationtoken", "climate", "javascript", "src/main", "https://", "don't",
             "file_name", "eisuke@example.com", "hello?", "api/data",
+            "llam.cpp", "README.md", "main.rs", "proto", "promo", "proxy",
         ] {
             assert!(should_commit_latin_impl(raw), "{raw}");
         }
-        for raw in ["todoku", "todokanai", "todokete", "todoita", "todomaru", "todokoorinaku", "tuide", "dateni", "timeiteki", "imagennzai", "nodesuga", "mainiti", "chatto", "inside", "guide", "machine", "database"] {
+        for raw in ["todoku", "todokanai", "todokete", "todoita", "todomaru", "todokoorinaku", "tuide", "dateni", "timeiteki", "imagennzai", "nodesuga", "mainiti", "chatto", "inside", "guide", "machine", "database", "gitsu", "sore.gohann", "sore.tosite"] {
             assert_eq!(mixed_kana(raw, false), None, "{raw}");
             assert!(!should_commit_latin_impl(raw), "{raw}");
         }
@@ -918,15 +985,15 @@ mod tests {
             ("susumetekudsai", "susumetekudasai"), ("nihonngokasinaiktogaaru", "nihonngokasinaikotogaaru"),
             ("IDEtekna", "IDEtekina"), ("kudsai.", "kudasai."), ("arigtaou", "arigatou"),
             ("yorosikku", "yorosiku"), ("wakarimasitw", "wakarimasite"),
+            ("pussyusiteoiet", "pussyusiteoite"), ("koruiukoto", "kouiukoto"),
+            ("tijimu", "tidimu"), ("hyoujisitehoii", "hyoujisitehosii"),
+            ("daunnrodo-suu", "daunnro-dosuu"), ("so-sunno", "so-suno"),
         ] {
             let fixes = typo_fixes(raw);
-            if raw == "yorosikku" {
-                assert!(fixes.is_empty()); // 読めてしまうものは直さない
-            } else {
-                assert!(fixes.iter().any(|(_, f)| f == want), "{raw}: {fixes:?}");
-            }
+            assert!(fixes.iter().any(|(_, f)| f == want), "{raw}: {fixes:?}");
         }
-        for raw in ["authentication", "kubernetes", "github", "APIkey", "GitHub", "nihonngo", "src/main", "config"] {
+        for raw in ["authentication", "kubernetes", "github", "APIkey", "GitHub", "src/main", "config",
+            "sousanihookwokakete", "konogitnobubunndake"] {
             assert!(typo_fixes(raw).is_empty(), "{raw}");
         }
     }

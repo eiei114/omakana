@@ -4,6 +4,8 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 // 語 (読み・活用・表記) ごとの、選んだ順。
@@ -29,7 +31,19 @@ public:
 
     // ひらがなの読みが、よくある単語の並びとしてどれだけ自然か。小さいほど自然。
     // 単語にならない文字があれば known を false にする。
-    int readingCost(const std::string &reading, bool &known) const;
+    // boundaries には、その並びの単語の切れ目 (バイト位置) を入れる。
+    int readingCost(const std::string &reading, bool &known,
+                    std::vector<size_t> *boundaries = nullptr) const;
+
+    // converted を reading のとおりに読めるか。読めないところの reading のバイト位置を返し、
+    // 最後まで読めれば npos。読みを調べられない文字 (英字や記号への変換) があるときも npos。
+    // original を渡すと、そこにない漢字1字の名詞 (「聖徳」に対する「賞」「特」など) は
+    // 当て字とみなし、読めないことにする。読みを調べられない文字があるときも同じ。
+    size_t mismatch(const std::string &reading, const std::string &converted,
+                    const std::string *original = nullptr) const;
+
+    // かなで書く語 (ひらがなの読み) を加える。
+    void addKanaWord(std::string reading) { kanaWords_.insert(std::move(reading)); }
 
 private:
     struct Entry {
@@ -38,7 +52,10 @@ private:
         int points;
     };
     std::vector<Entry> lookup(std::string_view reading) const;
+    const std::vector<Entry> &cachedLookup(std::string_view reading) const;
 
     const char *data_ = nullptr;
     size_t size_ = 0;
+    std::unordered_set<std::string> kanaWords_;
+    mutable std::unordered_map<std::string, std::vector<Entry>> cache_;
 };

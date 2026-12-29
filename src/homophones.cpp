@@ -55,6 +55,29 @@ bool followsNoun(std::string_view rest) {
                        [&](std::string_view f) { return rest.starts_with(f); });
 }
 
+// 先頭の濁音を清音に戻す。濁音で始まらなければ空。
+std::string withoutRendaku(std::string_view word) {
+    static constexpr std::string_view voiced = "がぎぐげござじずぜぞだぢづでどばびぶべぼ";
+    static constexpr std::string_view plain = "かきくけこさしすせそたちつてとはひふへほ";
+    constexpr size_t kana = 3; // ひらがな1文字のバイト数
+    for (size_t i = 0; i < voiced.size(); i += kana) {
+        if (word.starts_with(voiced.substr(i, kana))) {
+            return std::string(plain.substr(i, kana)).append(word.substr(kana));
+        }
+    }
+    return {};
+}
+
+// 名詞の後には来ない、動詞の続きか ("直して" を "直衣て" にしない)。
+bool followsVerbOnly(std::string_view rest) {
+    static constexpr std::string_view endings[] = {
+        "てくだ", "ておい", "ており", "ている", "ています", "てる", "てた", "てほし", "てもら", "ても", "ては",
+        "ます", "ました", "ません", "ましょ", "たい", "たく"};
+    return rest == "て" || rest == "た" ||
+           std::any_of(std::begin(endings), std::end(endings),
+                       [&](std::string_view e) { return rest.starts_with(e); });
+}
+
 bool follows(char kind, std::string_view rest) {
     if (kind == '-') {
         return followsNoun(rest);
@@ -113,6 +136,9 @@ constexpr std::string_view kKanaWords[] = {
     "ところ", "ため", "まま", "また", "まだ", "もう", "もっと", "とても", "すごく", "ちょっと", "たぶん",
     "やっぱり", "やはり", "だから", "しかし", "そして", "あと", "なんか", "なんで", "なに", "いい", "よく",
     "よかった", "わかった", "わかる", "わからない", "すべて", "ちゃんと", "うまく", "かも", "かな", "とか",
+    "ってる", "ってた", "っている", "っていた", "ってます", "っておいて", "っといて", "っとく", "った", "ったら", "ったり",
+    "んでる", "んでいる", "んでおいて", "んだら", "てくる", "てきた", "てきて", "てこない", "てこなくて", "てくれ", "てしまう", "てしまった", "ていい", "てもいい",
+    "といい", "どういった", "こういった", "そういった", "っぽい", "っぽく", "っけ", "いいよ",
     "おはよう", "こんにちは", "こんばんは", "おねがい", "すみません", "ごめん", "よろしく", "んです", "んだ"};
 
 } // namespace
@@ -177,6 +203,81 @@ std::vector<Homophones::Entry> Homophones::lookup(std::string_view reading) cons
     return out;
 }
 
+const std::vector<Homophones::Entry> &Homophones::cachedLookup(std::string_view reading) const {
+    std::string key(reading);
+    if (const auto it = cache_.find(key); it != cache_.end()) {
+        return it->second;
+    }
+    if (cache_.size() >= 8192) {
+        cache_.clear();
+    }
+    auto entries = lookup(reading);
+    if (const auto it = kanaWords_.find(key); it != kanaWords_.end()) {
+        entries.push_back({'x', *it, 0});
+    }
+    return cache_.emplace(std::move(key), std::move(entries)).first->second;
+}
+
+size_t Homophones::mismatch(const std::string &reading, const std::string &converted,
+                            const std::string *original) const {
+    constexpr size_t npos = std::string::npos;
+    const std::string_view r(reading);
+    const std::string_view text(converted);
+    const auto rc = decode(r);
+    const auto tc = decode(text);
+    const auto offset = [&](size_t i) { return i < rc.size() ? rc[i].offset : r.size(); };
+    const auto same = [](char32_t a, char32_t b) { return toHiragana(a) == toHiragana(b); };
+    if (!data_ || std::any_of(tc.begin(), tc.end(), [&](const Char &c) {
+            const bool kana = c.code >= 0x3041 && c.code <= 0x30FC;
+            return !kana && !isKanji(c.code) &&
+                   std::none_of(rc.begin(), rc.end(), [&](const Char &x) { return x.code == c.code; });
+        })) {
+        return original ? 0 : npos;
+    }
+    // reach[j]: 変換結果を j 文字読んだとき、読みを何文字使えるか。
+    std::vector<std::vector<bool>> reach(tc.size() + 1, std::vector<bool>(rc.size() + 1));
+    reach[0][0] = true;
+    size_t furthest = 0;
+    for (size_t j = 0; j < tc.size(); ++j) {
+        for (size_t i = 0; i < rc.size(); ++i) {
+            if (!reach[j][i]) {
+                continue;
+            }
+            furthest = std::max(furthest, i);
+            if (same(tc[j].code, rc[i].code)) {
+                reach[j + 1][i + 1] = true;
+                continue;
+            }
+            if (!isKanji(tc[j].code)) {
+                continue;
+            }
+            for (size_t n = 1; n <= std::min(kMaxReading, rc.size() - i); ++n) {
+                const std::string_view word = r.substr(offset(i), offset(i + n) - offset(i));
+                const auto accept = [&](const std::vector<Entry> &entries) {
+                    for (const Entry &e : entries) {
+                        if (e.kind == 'x' || !text.substr(tc[j].offset).starts_with(e.surface)) {
+                            continue;
+                        }
+                        const size_t width = decode(e.surface).size();
+                        if (original && e.kind == '-' && width == 1 &&
+                            original->find(e.surface) == std::string::npos) {
+                            continue;
+                        }
+                        reach[j + width][i + n] = true;
+                    }
+                };
+                accept(cachedLookup(word));
+                // 連濁 (「アナログ時計」の「どけい」)
+                if (const std::string plain = i > 0 ? withoutRendaku(word) : std::string();
+                    !plain.empty()) {
+                    accept(cachedLookup(plain));
+                }
+            }
+        }
+    }
+    return reach[tc.size()][rc.size()] ? npos : offset(furthest);
+}
+
 std::vector<std::string> Homophones::alternatives(const std::string &reading,
                                                   const std::string &converted,
                                                   const WordRanks &learned) const {
@@ -230,7 +331,8 @@ std::vector<std::string> Homophones::alternatives(const std::string &reading,
             std::vector<Choice> choices;
             for (const Entry &e : entries) {
                 if (e.surface != current->surface &&
-                    (follows(e.kind, rest) || (e.kind == '-' && current->kind == '-'))) {
+                    (follows(e.kind, rest) ||
+                     (e.kind == '-' && current->kind == '-' && !followsVerbOnly(rest)))) {
                     std::string s(text.substr(0, from));
                     s.append(e.surface).append(tail);
                     choices.push_back({points(word, e), std::move(s)});
@@ -346,7 +448,8 @@ std::vector<std::string> Homophones::words(const std::string &reading,
     return out;
 }
 
-int Homophones::readingCost(const std::string &reading, bool &known) const {
+int Homophones::readingCost(const std::string &reading, bool &known,
+                            std::vector<size_t> *boundaries) const {
     constexpr int kWord = 40;     // 1語ごと。語数が少ないほど自然
     constexpr int kUnknown = 150; // 単語にならない1文字
     const std::string_view r(reading);
@@ -355,16 +458,19 @@ int Homophones::readingCost(const std::string &reading, bool &known) const {
     struct Best {
         int cost = -1;
         bool known = true;
+        size_t from = 0;
     };
     std::vector<Best> best(rc.size() + 1);
     best[0].cost = 0;
+    size_t at = 0;
     const auto reach = [&](size_t to, int cost, bool ok) {
         if (best[to].cost < 0 || cost < best[to].cost) {
-            best[to] = {cost, ok};
+            best[to] = {cost, ok, at};
         }
     };
     for (size_t i = 0; i < rc.size(); ++i) {
         const Best from = best[i];
+        at = i;
         if (from.cost < 0) {
             continue;
         }
@@ -378,7 +484,7 @@ int Homophones::readingCost(const std::string &reading, bool &known) const {
             }
             // 1文字の漢字語は何にでも当てはまるので、活用の語幹だけを認める。
             int points = -1;
-            for (const Entry &e : lookup(word)) {
+            for (const Entry &e : cachedLookup(word)) {
                 if (e.kind == '-' || e.kind == 'x' ? n >= 2 : follows(e.kind, rest)) {
                     points = std::max(points, e.points);
                 }
@@ -387,6 +493,12 @@ int Homophones::readingCost(const std::string &reading, bool &known) const {
                 const int rare = points == 0 ? 60 : (100 - std::min(points, 100)) / 3;
                 reach(i + n, from.cost + kWord + rare + (n == 1 ? 25 : 0), from.known);
             }
+        }
+    }
+    if (boundaries) {
+        boundaries->clear();
+        for (size_t i = best.back().from; i > 0; i = best[i].from) {
+            boundaries->insert(boundaries->begin(), offset(i));
         }
     }
     known = best.back().known;

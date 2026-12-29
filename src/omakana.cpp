@@ -225,9 +225,30 @@ std::string coreHiraToKata(const std::string &hira) {
                        static_cast<size_t>(n));
 }
 
+// カタカナをひらがなにする。どちらも UTF-8 で3バイト。
+std::string kataToHira(const std::string &kata) {
+    std::string out;
+    for (size_t i = 0; i < kata.size();) {
+        const auto byte = [&](size_t k) { return static_cast<unsigned char>(kata[i + k]); };
+        if (byte(0) == 0xE3 && i + 2 < kata.size()) {
+            unsigned code = (byte(0) & 0x0Fu) << 12 | (byte(1) & 0x3Fu) << 6 | (byte(2) & 0x3Fu);
+            if (code >= 0x30A1 && code <= 0x30F6) {
+                code -= 0x60;
+            }
+            out.push_back(static_cast<char>(0xE0 | code >> 12));
+            out.push_back(static_cast<char>(0x80 | (code >> 6 & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+            i += 3;
+        } else {
+            out.push_back(kata[i++]);
+        }
+    }
+    return out;
+}
+
 // 打ち間違いを直した案。(直し方の点数, 案) の組を返す。
 std::vector<std::pair<int, std::string>> coreTypoFixes(const std::string &raw) {
-    std::vector<uint8_t> buffer(raw.size() * raw.size() * 32 + 4096);
+    std::vector<uint8_t> buffer(raw.size() * raw.size() * 64 + 4096);
     const int n = omakana_typo_fixes(
         reinterpret_cast<const uint8_t *>(raw.data()), raw.size(), buffer.data(),
         buffer.size());
@@ -279,6 +300,12 @@ bool hasProtectedText(const std::string &s) {
     }
     return s.find(kWideOpen) != std::string::npos ||
            s.find(kWideClose) != std::string::npos;
+}
+
+bool hasLetter(const std::string &s) {
+    return std::any_of(s.begin(), s.end(), [](char c) {
+        return std::isalpha(static_cast<unsigned char>(c)) != 0;
+    });
 }
 
 // 対応する開きかっこがない全角の閉じかっこを、前に打った開きかっこの幅に合わせる。
@@ -457,6 +484,9 @@ OmakanaEngine::OmakanaEngine(Instance *instance)
     const std::string loanPath = resolveDataPath("OMAKANA_LOANWORDS", "loanwords.tsv");
     if (!loanPath.empty()) {
         loanwords_ = loadLoanwords(loanPath);
+        for (const auto &[katakana, words] : loanwords_) {
+            homophones_.addKanaWord(kataToHira(katakana));
+        }
         FCITX_INFO() << "omakana: loaded " << loanwords_.size()
                      << " katakana->English entries from " << loanPath;
     } else {
@@ -511,11 +541,50 @@ std::string OmakanaEngine::convert(const std::string &katakana) {
     return result;
 }
 
-std::vector<std::string> OmakanaEngine::fixTypos(const std::string &raw) const {
+std::string OmakanaEngine::convertReading(const std::string &hiragana,
+                                          std::string *misread) {
+    constexpr size_t kMaxSplits = 4;
+    const auto convertPart = [this](const std::string &reading) {
+        const std::string katakana = coreHiraToKata(reading);
+        return hasProtectedText(reading) ? convertMixed(katakana) : convert(katakana);
+    };
+    const std::string whole = convertPart(hiragana);
+    const size_t wrong = homophones_.mismatch(hiragana, whole);
+    if (whole.empty() || wrong == std::string::npos) {
+        return whole;
+    }
+    if (misread) {
+        *misread = whole;
+    }
+    // モデルが読みを取り違えたところ (「決して」と読んだ「けして」など) に近い単語の切れ目で分ける。
+    bool known = false;
+    std::vector<size_t> splits;
+    homophones_.readingCost(hiragana, known, &splits);
+    const auto distance = [wrong](size_t at) { return at > wrong ? at - wrong : wrong - at; };
+    std::stable_sort(splits.begin(), splits.end(),
+                     [&](size_t a, size_t b) { return distance(a) < distance(b); });
+    splits.resize(std::min(splits.size(), kMaxSplits));
+    for (const size_t at : splits) {
+        const std::string head = convertPart(hiragana.substr(0, at));
+        const std::string tail = convertPart(hiragana.substr(at));
+        if (!head.empty() && !tail.empty() &&
+            homophones_.mismatch(hiragana, head + tail, &whole) == std::string::npos) {
+            return head + tail;
+        }
+    }
+    return whole;
+}
+
+std::vector<std::string> OmakanaEngine::fixTypos(const std::string &raw,
+                                                 bool *suggestion) const {
     constexpr size_t kMaxFixes = 3;
     constexpr int kFixCost = 8;    // 直し方の点数の重み
     constexpr int kLatinCost = 22; // 英字のまま確定する入力を日本語とみなす、1かなあたりの上限
     constexpr int kKanaCost = 60;  // かなが混ざって読めている入力の上限
+    constexpr int kReadableCost = 30;  // 全部かなとして読める入力の上限
+    constexpr int kReadableGain = 100; // その入力を直すのに要る、点数の改善
+    constexpr int kSpelling = 1;       // 「じ」と「ぢ」の違いを直した案の点数 (core/src/lib.rs)
+    constexpr int kSpellingGain = 10;
     struct Fix {
         int cost;
         std::string raw;
@@ -523,7 +592,20 @@ std::vector<std::string> OmakanaEngine::fixTypos(const std::string &raw) const {
     };
     std::vector<Fix> fixes;
     const bool latin = coreShouldCommitLatin(raw);
+    // かなとして読めていて単語の並びにもなる入力は、打ち間違いとみなさない。
+    // 仮名遣いの違い ("ちじむ") だけは、直したほうが自然なら案に入れる。
+    int original = -1;
+    bool readable = false;
+    if (const std::string kana = coreRomajiConvert(raw, true); !latin && !hasLetter(kana)) {
+        original = homophones_.readingCost(kana, readable);
+        if (suggestion) {
+            *suggestion = true;
+        }
+    }
     for (auto &[cost, text] : coreTypoFixes(raw)) {
+        if (readable && cost != kSpelling) {
+            continue;
+        }
         std::string kana = coreRomajiConvert(text, true);
         const int count = static_cast<int>(
             std::count_if(kana.begin(), kana.end(), [](char c) {
@@ -534,7 +616,9 @@ std::vector<std::string> OmakanaEngine::fixTypos(const std::string &raw) const {
         // 短い英字の入力は、略語の後 ("IDEtekna") でなければ直さない。
         const int least = !latin ? 1 : hasProtectedText(kana) ? 3 : 4;
         if (known && count >= least &&
-            total <= (latin ? kLatinCost : kKanaCost) * count) {
+            (original < 0 ? total <= (latin ? kLatinCost : kKanaCost) * count
+                          : total <= kReadableCost * count && 
+                                total + (readable ? kSpellingGain : kReadableGain) <= original)) {
             fixes.push_back({total, std::move(text), std::move(kana)});
         }
     }
@@ -543,7 +627,7 @@ std::vector<std::string> OmakanaEngine::fixTypos(const std::string &raw) const {
     std::vector<std::string> out;
     std::vector<std::string> seen;
     for (auto &fix : fixes) {
-        if (out.size() < kMaxFixes &&
+        if (out.size() < (original < 0 ? kMaxFixes : 1) &&
             std::find(seen.begin(), seen.end(), fix.kana) == seen.end()) {
             seen.push_back(std::move(fix.kana));
             out.push_back(std::move(fix.raw));
@@ -867,28 +951,32 @@ void OmakanaState::startConversion(bool preferLatin) {
     const std::string kata = coreHiraToKata(hira);
     const bool defaultLatin = shouldDefaultToLatin();
     const std::string latin = latinText();
-    const auto convert = [this](const std::string &reading) {
-        return hasProtectedText(reading) ? engine_->convertMixed(reading)
-                                         : engine_->convert(reading);
-    };
     candidates_.clear();
+    std::string misread;
+    const std::string llm = engine_->convertReading(hira, &misread);
     // 打ち間違いを直せるなら、それを先頭にする。元の入力もその後に残す。
-    const auto fixes = engine_->fixTypos(rawInput_);
+    // 元のままでも読める入力では、変換がうまくいったようなら直した案を2番目にする。
+    bool suggestion = false;
+    const auto fixes = engine_->fixTypos(rawInput_, &suggestion);
+    if (suggestion && misread.empty()) {
+        addUnique(candidates_, llm);
+    }
     for (const auto &fix : fixes) {
         const std::string fixed =
             matchClosingParen(coreRomajiConvert(fix, true), wideParen_);
-        const std::string text = convert(coreHiraToKata(fixed));
+        const std::string text = engine_->convertReading(fixed);
         addUnique(candidates_, text.empty() ? fixed : text);
         if (&fix == &fixes.front() && shouldCommitLatinOnSpace()) {
             addUnique(candidates_, latin);
         }
     }
-    const std::string llm = convert(kata);
     // 英単語の直後でも、Space は日本語を先頭にする。Tab は英語を先頭にする。
-    if (defaultLatin && preferLatin && fixes.empty()) {
-        addUnique(candidates_, latin);
+    if (defaultLatin && preferLatin && (fixes.empty() || suggestion)) {
+        std::erase(candidates_, latin);
+        candidates_.insert(candidates_.begin(), latin);
     }
     addUnique(candidates_, llm);
+    addUnique(candidates_, misread);
     if (defaultLatin) {
         addUnique(candidates_, latin);
     }
