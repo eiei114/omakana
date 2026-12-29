@@ -14,6 +14,11 @@
 
 <img src="assets/demo.gif" alt="Typing konoIMEhabennri, githubnokusa and kisyade in a terminal, converted to このIMEは便利, githubの草 and 汽車で" width="800">
 
+**It grows as you use it** — Omarchy's default agent looks at the input you corrected and adds the missing words to your dictionary.
+Off by default ([Optimizing](#optimizing)). 39 s video with sound and Japanese captions; the waiting time is shortened.
+
+https://github.com/user-attachments/assets/d3568f7d-9d22-4035-8581-9e0bb2fc2328
+
 </div>
 
 ```bash

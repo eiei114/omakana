@@ -14,6 +14,11 @@
 
 <img src="assets/demo.gif" alt="端末で konoIMEhabennri、githubnokusa、kisyade と打ち、「このIMEは便利」「githubの草」「汽車で」に変換する様子" width="800">
 
+**使うほど育つ** — 直した入力を Omarchy の既定のエージェントが見て、足りない語を辞書に加えます。
+初めは止まっています（[最適化](#最適化)）。動画は 39 秒、音あり。待ち時間は縮めています。
+
+https://github.com/user-attachments/assets/d3568f7d-9d22-4035-8581-9e0bb2fc2328
+
 </div>
 
 ```bash
